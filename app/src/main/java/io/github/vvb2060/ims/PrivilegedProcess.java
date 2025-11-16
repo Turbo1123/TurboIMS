@@ -9,8 +9,10 @@ import android.os.PersistableBundle;
 import android.os.ServiceManager;
 import android.system.Os;
 import android.telephony.CarrierConfigManager;
+import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.util.Log;
+import java.util.List;
 
 import rikka.shizuku.ShizukuBinderWrapper;
 
@@ -61,16 +63,14 @@ public class PrivilegedProcess extends Instrumentation {
             int selectedSubId = prefs.getInt("selected_subid", 1);
             Log.i("PrivilegedProcess", "Selected SubId: " + selectedSubId);
 
-            int[] subIds;
-            if (selectedSubId == -1) {
-                // 应用到所有 SIM 卡
-                subIds = (int[]) sm.getClass().getMethod("getActiveSubscriptionIdList").invoke(sm);
-                Log.i("PrivilegedProcess", "Applying to all SIM cards: " + java.util.Arrays.toString(subIds));
-            } else {
-                // 只应用到选中的 SIM 卡
-                subIds = new int[]{selectedSubId};
-                Log.i("PrivilegedProcess", "Applying to SIM: " + selectedSubId);
+            int[] activeSubIds = getActiveSubscriptionIdList(sm);
+            if (activeSubIds.length == 0) {
+                Log.w("PrivilegedProcess", "No active subscriptions, skipping overrideConfig");
+                return;
             }
+
+            int[] subIds = resolveTargetSubIds(sm, activeSubIds, selectedSubId);
+            Log.i("PrivilegedProcess", "Resolved target SubIds: " + java.util.Arrays.toString(subIds));
 
             for (var subId : subIds) {
                 Log.i("PrivilegedProcess", "Processing SubId: " + subId);
@@ -99,6 +99,60 @@ public class PrivilegedProcess extends Instrumentation {
             am.stopDelegateShellPermissionIdentity();
             Log.i("PrivilegedProcess", "Stopped shell permission delegation");
         }
+    }
+
+    private static int[] getActiveSubscriptionIdList(SubscriptionManager sm) throws Exception {
+        Object result = sm.getClass().getMethod("getActiveSubscriptionIdList").invoke(sm);
+        if (result instanceof int[]) {
+            return (int[]) result;
+        }
+        return new int[0];
+    }
+
+    private static int[] resolveTargetSubIds(SubscriptionManager sm, int[] activeSubIds, int selectedPreference) {
+        if (selectedPreference == -1) {
+            return activeSubIds;
+        }
+
+        for (int subId : activeSubIds) {
+            if (subId == selectedPreference) {
+                return new int[]{selectedPreference};
+            }
+        }
+
+        int slotIndex = selectedPreference - 1;
+        if (slotIndex >= 0) {
+            int resolvedFromSlot = getSubIdForSlot(sm, slotIndex);
+            if (resolvedFromSlot != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                Log.i("PrivilegedProcess", "Mapped slot " + selectedPreference + " to SubId: " + resolvedFromSlot);
+                return new int[]{resolvedFromSlot};
+            }
+
+            if (slotIndex < activeSubIds.length) {
+                Log.w("PrivilegedProcess", "Falling back to activeSubIds[" + slotIndex + "] for slot " + selectedPreference);
+                return new int[]{activeSubIds[slotIndex]};
+            }
+        }
+
+        Log.w("PrivilegedProcess", "Unable to map selection " + selectedPreference + ", defaulting to all active subscriptions");
+        return activeSubIds;
+    }
+
+    private static int getSubIdForSlot(SubscriptionManager sm, int slotIndex) {
+        try {
+            List<SubscriptionInfo> infos = sm.getActiveSubscriptionInfoList();
+            if (infos == null) {
+                return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+            }
+            for (SubscriptionInfo info : infos) {
+                if (info != null && info.getSimSlotIndex() == slotIndex) {
+                    return info.getSubscriptionId();
+                }
+            }
+        } catch (SecurityException e) {
+            Log.w("PrivilegedProcess", "Failed to query SubscriptionInfo", e);
+        }
+        return SubscriptionManager.INVALID_SUBSCRIPTION_ID;
     }
 
     private static PersistableBundle getConfig(Context context) {
