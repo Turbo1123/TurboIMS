@@ -9,7 +9,6 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.Switch;
@@ -39,7 +38,7 @@ public class MainActivity extends Activity {
     private Button btnApply;
 
     private SharedPreferences prefs;
-    private int selectedSubId = 1; // 默认SIM 1, -1表示全部应用
+    private int selectedSimOption = SubscriptionUtils.SELECTION_SIM_SLOT_1;
 
     private final Shizuku.OnBinderReceivedListener binderListener = this::updateShizukuStatus;
     private final Shizuku.OnBinderDeadListener binderDeadListener = this::updateShizukuStatus;
@@ -144,11 +143,9 @@ public class MainActivity extends Activity {
         };
 
         int selectedIndex = 0;
-        if (selectedSubId == 1) {
-            selectedIndex = 0;
-        } else if (selectedSubId == 2) {
+        if (selectedSimOption == SubscriptionUtils.SELECTION_SIM_SLOT_2) {
             selectedIndex = 1;
-        } else if (selectedSubId == -1) {
+        } else if (selectedSimOption == SubscriptionUtils.SELECTION_ALL) {
             selectedIndex = 2;
         }
 
@@ -156,11 +153,11 @@ public class MainActivity extends Activity {
             .setTitle(R.string.select_sim)
             .setSingleChoiceItems(items, selectedIndex, (dialog, which) -> {
                 if (which == 0) {
-                    selectedSubId = 1;
+                    selectedSimOption = SubscriptionUtils.SELECTION_SIM_SLOT_1;
                 } else if (which == 1) {
-                    selectedSubId = 2;
+                    selectedSimOption = SubscriptionUtils.SELECTION_SIM_SLOT_2;
                 } else {
-                    selectedSubId = -1;
+                    selectedSimOption = SubscriptionUtils.SELECTION_ALL;
                 }
                 updateSimInfo();
                 dialog.dismiss();
@@ -170,10 +167,10 @@ public class MainActivity extends Activity {
     }
 
     private void updateSimInfo() {
-        if (selectedSubId == 1) {
+        if (selectedSimOption == SubscriptionUtils.SELECTION_SIM_SLOT_1) {
             tvSimInfo.setText(R.string.sim_1);
             btnApply.setText(R.string.apply_to_sim_1);
-        } else if (selectedSubId == 2) {
+        } else if (selectedSimOption == SubscriptionUtils.SELECTION_SIM_SLOT_2) {
             tvSimInfo.setText(R.string.sim_2);
             btnApply.setText(R.string.apply_to_sim_2);
         } else {
@@ -190,6 +187,8 @@ public class MainActivity extends Activity {
         switchCrossSIM.setChecked(prefs.getBoolean("cross_sim", true));
         switchUT.setChecked(prefs.getBoolean("ut", true));
         switch5GNR.setChecked(prefs.getBoolean("5g_nr", true));
+        int storedSelection = prefs.getInt("selected_subid", SubscriptionUtils.SELECTION_SIM_SLOT_1);
+        selectedSimOption = SubscriptionUtils.normalizeSelection(storedSelection);
     }
 
     private void savePreferences() {
@@ -267,8 +266,8 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // 保存选中的 SubId 供 PrivilegedProcess 使用
-        prefs.edit().putInt("selected_subid", selectedSubId).apply();
+        // 保存选中的 SIM 选项（槽位或全部）供 PrivilegedProcess 使用
+        prefs.edit().putInt("selected_subid", selectedSimOption).apply();
 
         // 使用原版的 Instrumentation 方式
         ShizukuProvider.startInstrument(this);
