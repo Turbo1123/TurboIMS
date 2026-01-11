@@ -80,6 +80,10 @@ This enhanced version includes a modernized UI, improved user experience, automa
 git clone https://github.com/Turbo1123/TurboIMS.git
 cd TurboIMS
 
+# Configure Android SDK location (local.properties is ignored by git)
+# Example: sdk.dir=/Users/<you>/Library/Android/sdk
+echo "sdk.dir=/path/to/Android/sdk" > local.properties
+
 # Build debug APK
 ./gradlew assembleDebug
 

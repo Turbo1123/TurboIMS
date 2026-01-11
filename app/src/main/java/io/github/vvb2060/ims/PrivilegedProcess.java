@@ -12,6 +12,8 @@ import android.telephony.CarrierConfigManager;
 import android.telephony.SubscriptionManager;
 import android.util.Log;
 
+import java.util.List;
+
 import rikka.shizuku.ShizukuBinderWrapper;
 
 public class PrivilegedProcess extends Instrumentation {
@@ -56,24 +58,19 @@ public class PrivilegedProcess extends Instrumentation {
             var sm = getContext().getSystemService(SubscriptionManager.class);
             var values = getConfig(getContext());
 
-            // 读取用户选择的 SubId
             SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            int selectedSubId = prefs.getInt("selected_subid", 1);
-            Log.i("PrivilegedProcess", "Selected SubId: " + selectedSubId);
+            // Persisted value is slot selection (0/1) or ALL, not a raw subId.
+            int selectedSimOption = SubscriptionUtils.normalizeSelection(
+                prefs.getInt("selected_subid", SubscriptionUtils.SELECTION_SIM_SLOT_1));
 
-            int[] subIds;
-            if (selectedSubId == -1) {
-                // 应用到所有 SIM 卡
-                subIds = (int[]) sm.getClass().getMethod("getActiveSubscriptionIdList").invoke(sm);
-                Log.i("PrivilegedProcess", "Applying to all SIM cards: " + java.util.Arrays.toString(subIds));
-            } else {
-                // 只应用到选中的 SIM 卡
-                subIds = new int[]{selectedSubId};
-                Log.i("PrivilegedProcess", "Applying to SIM: " + selectedSubId);
+            List<Integer> subIds = SubscriptionUtils.resolveTargetSubIds(sm, selectedSimOption);
+            if (subIds.isEmpty()) {
+                Log.w("PrivilegedProcess", "No valid target subIds resolved, skipping override");
+                return;
             }
 
             for (var subId : subIds) {
-                Log.i("PrivilegedProcess", "Processing SubId: " + subId);
+                Log.i("PrivilegedProcess", "Processing resolved SubId: " + subId);
                 var bundle = cm.getConfigForSubId(subId, "vvb2060_config_version");
                 int currentVersion = bundle.getInt("vvb2060_config_version", 0);
                 Log.i("PrivilegedProcess", "Current version: " + currentVersion + ", BuildConfig: " + BuildConfig.VERSION_CODE);

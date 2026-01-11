@@ -80,6 +80,10 @@
 git clone https://github.com/Turbo1123/TurboIMS.git
 cd TurboIMS
 
+# 配置 Android SDK 路径（local.properties 不会提交到仓库）
+# 示例：sdk.dir=/Users/<你>/Library/Android/sdk
+echo "sdk.dir=/path/to/Android/sdk" > local.properties
+
 # 构建 debug APK
 ./gradlew assembleDebug
 
